@@ -1,0 +1,72 @@
+x-app: &app
+  build: .
+  environment:
+    DATABASE_URL: postgres://wager:wager@postgres:5432/wager
+    SQS_ENDPOINT: http://ministack:4566
+  init: true
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: wager
+      POSTGRES_PASSWORD: wager
+      POSTGRES_DB: wager
+    volumes:
+      - wager-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "wager", "-d", "wager"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+  ministack:
+    build:
+      context: .
+      dockerfile: docker/ministack.Dockerfile
+    environment:
+      PERSIST_STATE: "1"
+      STATE_DIR: /state
+    volumes:
+      - wager-sqs:/state
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',4566),2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *app
+    command: ["bun", "src/migrate.ts"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  queues:
+    <<: *app
+    command: ["bun", "src/create-queues.ts"]
+    depends_on:
+      ministack:
+        condition: service_healthy
+  app:
+    <<: *app
+    ports:
+      - target: 3000
+        published: "3000-3002"
+        host_ip: 127.0.0.1
+    stop_grace_period: 45s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      queues:
+        condition: service_completed_successfully
+  test:
+    <<: *app
+    profiles: ["test"]
+    command: ["bun", "run", "test:integration"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      queues:
+        condition: service_completed_successfully
+
+volumes:
+  wager-db:
+  wager-sqs:
