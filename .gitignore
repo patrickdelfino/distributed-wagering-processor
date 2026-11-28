@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+*.zip
+*.pem
+*.key
+credentials*
+.aws/
+coverage/
+dist/
+work/
+outputs/
+APRESENTACAO.md
